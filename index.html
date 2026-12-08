@@ -7,24 +7,22 @@
   <style>
     * { box-sizing: border-box; font-family: system-ui, sans-serif; }
     body { margin: 0; background: #0f0f13; color: #fff; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 1rem; }
-    h1 { margin: 0.5rem 0; font-size: 1.4rem; letter-spacing: 1px; color: #ff66a3; }
+    h1 { margin: 0.4rem 0; font-size: 1.4rem; letter-spacing: 1px; color: #ff66a3; }
     .stage { position: relative; width: 100%; max-width: 480px; aspect-ratio: 3/2; background: #1c1c24; border-radius: 16px; overflow: hidden; border: 2px solid #2e2e3a; display: flex; align-items: center; justify-content: center; }
-    video, img { width: 100%; height: 100%; object-fit: cover; }
-    #countdown { position: absolute; font-size: 6rem; font-weight: 900; text-shadow: 0 4px 20px rgba(0,0,0,0.8); display: none; }
+    canvas { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    #countdown { position: absolute; font-size: 6rem; font-weight: 900; text-shadow: 0 4px 20px rgba(0,0,0,0.8); display: none; pointer-events: none; }
     .controls { display: flex; gap: 0.75rem; margin-top: 1rem; flex-wrap: wrap; justify-content: center; }
-    button { background: #ff4d94; color: #fff; border: none; padding: 0.9rem 1.5rem; font-size: 1rem; font-weight: 700; border-radius: 12px; cursor: pointer; }
+    button { background: #ff4d94; color: #fff; border: none; padding: 0.9rem 1.4rem; font-size: 1rem; font-weight: 700; border-radius: 12px; cursor: pointer; }
     button:disabled { background: #444; cursor: not-allowed; }
     #snapBtn { background: #00c896; }
-    #gallery { display: flex; gap: 0.5rem; margin-top: 1rem; width: 100%; max-width: 480px; overflow-x: auto; }
-    #gallery img { width: 140px; height: 95px; border-radius: 8px; border: 2px solid #ff4d94; flex-shrink: 0; }
-    #status { margin-top: 0.75rem; font-size: 0.85rem; color: #aaa; text-align: center; }
+    #status { margin-top: 0.75rem; font-size: 0.85rem; color: #bbb; text-align: center; background: #181820; padding: 0.6rem 1rem; border-radius: 8px; width: 100%; max-width: 480px; }
   </style>
 </head>
 <body>
   <h1>SNAPLAB ROAMING</h1>
 
   <div class="stage">
-    <video id="liveView" autoplay playsinline muted></video>
+    <canvas id="liveCanvas" width="960" height="640"></canvas>
     <div id="countdown">3</div>
   </div>
 
@@ -33,74 +31,173 @@
     <button id="snapBtn" disabled>2. Take Photo (3s)</button>
   </div>
 
-  <div id="status">Tap "Connect R100" to start</div>
-  <div id="gallery"></div>
+  <div id="status">Ready — tap "1. Connect R100"</div>
 
-  <script type="module">
-    import { detectCameras } from 'https://esm.sh/tethr@0.11.0';
-
+  <script>
     const connectBtn = document.getElementById('connectBtn');
     const snapBtn = document.getElementById('snapBtn');
     const statusEl = document.getElementById('status');
-    const videoEl = document.getElementById('liveView');
+    const canvas = document.getElementById('liveCanvas');
+    const ctx = canvas.getContext('2d');
     const countdownEl = document.getElementById('countdown');
-    const galleryEl = document.getElementById('gallery');
 
-    let cam = null;
+    const setStatus = (msg) => { statusEl.textContent = msg; };
+
+    let device = null;
+    let epIn = 1;
+    let epOut = 2;
+    let txId = 0;
+    let streaming = false;
+
+    // Build a standard PTP USB Command packet
+    function buildPtpCommand(opCode, params = []) {
+      const len = 12 + params.length * 4;
+      const buf = new ArrayBuffer(len);
+      const view = new DataView(buf);
+      view.setUint32(0, len, true);
+      view.setUint16(4, 1, true); // Container type: Command (1)
+      view.setUint16(6, opCode, true);
+      view.setUint32(8, ++txId, true);
+      params.forEach((p, i) => view.setUint32(12 + i * 4, p, true));
+      return buf;
+    }
+
+    // Send a PTP command and read Data + Response packets
+    async function sendPtp(opCode, params = [], dataPayload = null) {
+      await device.transferOut(epOut, buildPtpCommand(opCode, params));
+
+      if (dataPayload) {
+        const dLen = 12 + dataPayload.byteLength;
+        const dBuf = new ArrayBuffer(dLen);
+        const dView = new DataView(dBuf);
+        dView.setUint32(0, dLen, true);
+        dView.setUint16(4, 2, true); // Container type: Data (2)
+        dView.setUint16(6, opCode, true);
+        dView.setUint32(8, txId, true);
+        new Uint8Array(dBuf, 12).set(new Uint8Array(dataPayload));
+        await device.transferOut(epOut, dBuf);
+      }
+
+      let dataChunks = [];
+      let totalExpected = 0;
+      let receivedBytes = 0;
+
+      while (true) {
+        const res = await device.transferIn(epIn, 65536);
+        const chunk = new Uint8Array(res.data.buffer);
+        const view = new DataView(chunk.buffer);
+        const type = view.getUint16(4, true);
+
+        if (type === 2) { // Data block
+          totalExpected = view.getUint32(0, true);
+          dataChunks.push(chunk.slice(12));
+          receivedBytes += chunk.byteLength;
+          while (receivedBytes < totalExpected) {
+            const next = await device.transferIn(epIn, 65536);
+            const nextArr = new Uint8Array(next.data.buffer);
+            dataChunks.push(nextArr);
+            receivedBytes += nextArr.byteLength;
+          }
+        } else if (type === 3) { // Response block
+          const respCode = view.getUint16(6, true);
+          const merged = new Uint8Array(dataChunks.reduce((a, b) => a + b.byteLength, 0));
+          let offset = 0;
+          for (const c of dataChunks) { merged.set(c, offset); offset += c.byteLength; }
+          return { respCode, data: merged };
+        }
+      }
+    }
+
+    // Extract embedded JPEG (FFD8 ... FFD9) from Canon LiveView payload
+    function extractJpeg(bytes) {
+      let start = -1;
+      for (let i = 0; i < bytes.length - 1; i++) {
+        if (bytes[i] === 0xFF && bytes[i + 1] === 0xD8) { start = i; break; }
+      }
+      if (start === -1) return null;
+      return new Blob([bytes.slice(start)], { type: 'image/jpeg' });
+    }
+
+    async function liveViewLoop() {
+      while (streaming && device && device.opened) {
+        try {
+          // 0x9153 = Canon EOS GetLiveViewImage
+          const res = await sendPtp(0x9153, [0x00100000]);
+          if (res.data && res.data.byteLength > 100) {
+            const blob = extractJpeg(res.data);
+            if (blob) {
+              const bmp = await createImageBitmap(blob);
+              ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+              bmp.close();
+            }
+          }
+        } catch (e) {
+          // Ignore transient busy frames
+        }
+        await new Promise(r => setTimeout(r, 45));
+      }
+    }
 
     connectBtn.addEventListener('click', async () => {
       try {
-        statusEl.textContent = 'Opening USB picker...';
-        const cameras = await detectCameras();
-        if (!cameras.length) {
-          statusEl.textContent = 'No camera selected.';
-          return;
+        setStatus('Opening USB picker...');
+        device = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x04a9 }] });
+        await device.open();
+        if (device.configuration === null) await device.selectConfiguration(1);
+
+        const iface = device.configuration.interfaces.find(i => i.alternates[0].interfaceClass === 6);
+        await device.claimInterface(iface.interfaceNumber);
+
+        // Find bulk IN and OUT endpoints dynamically
+        for (const ep of iface.alternates[0].endpoints) {
+          if (ep.type === 'bulk' && ep.direction === 'in') epIn = ep.endpointNumber;
+          if (ep.type === 'bulk' && ep.direction === 'out') epOut = ep.endpointNumber;
         }
 
-        cam = cameras[0];
-        await cam.open();
-        statusEl.textContent = `Connected to ${cam.name || 'Canon R100'}! Starting live view...`;
+        setStatus('Initializing Canon Remote Mode...');
+        await sendPtp(0x1002, [1]); // OpenSession
+        await sendPtp(0x9114, [1]); // SetRemoteMode = 1
+        await sendPtp(0x9115, [1]); // SetEventMode = 1
 
-        // Start R100 Live View stream
-        const stream = await cam.startLiveview();
-        videoEl.srcObject = stream;
+        // Enable Live View output to PC/USB (Property 0xD1B0 = 2)
+        const propBuf = new ArrayBuffer(12);
+        const propView = new DataView(propBuf);
+        propView.setUint32(0, 12, true);
+        propView.setUint32(4, 0xD1B0, true);
+        propView.setUint32(8, 2, true);
+        await sendPtp(0x9110, [], propBuf);
 
-        snapBtn.disabled = false;
+        streaming = true;
+        liveViewLoop();
+
         connectBtn.textContent = 'Connected';
-        statusEl.textContent = 'Live View active! Ready to snap.';
+        snapBtn.disabled = false;
+        setStatus('Live View active! Ready to snap.');
       } catch (err) {
-        statusEl.textContent = 'Error: ' + err.message;
+        setStatus('Error: ' + err.message);
       }
     });
 
     snapBtn.addEventListener('click', async () => {
-      if (!cam) return;
+      if (!device) return;
       snapBtn.disabled = true;
-
-      // 3-second booth countdown
       countdownEl.style.display = 'block';
+
       for (let i = 3; i >= 1; i--) {
         countdownEl.textContent = i;
         await new Promise(r => setTimeout(r, 1000));
       }
       countdownEl.style.display = 'none';
-      statusEl.textContent = 'Snapping photo...';
+      setStatus('Firing R100 shutter...');
 
       try {
-        // Trigger shutter and grab the photo file
-        const result = await cam.takePicture();
-        if (result && result.value && result.value.length > 0) {
-          const file = result.value[0];
-          const url = URL.createObjectURL(file);
-          const img = document.createElement('img');
-          img.src = url;
-          galleryEl.prepend(img);
-          statusEl.textContent = 'Photo captured!';
-        } else {
-          statusEl.textContent = 'Shutter fired! Check SD card or buffer.';
-        }
+        // 0x9128 = RemoteReleaseOn (3 = full press), 0x9129 = RemoteReleaseOff
+        await sendPtp(0x9128, [3, 0]);
+        await new Promise(r => setTimeout(r, 250));
+        await sendPtp(0x9129, [3]);
+        setStatus('Photo taken! Saved to R100 SD card.');
       } catch (err) {
-        statusEl.textContent = 'Capture error: ' + err.message;
+        setStatus('Shutter error: ' + err.message);
       }
 
       snapBtn.disabled = false;
