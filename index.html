@@ -3,48 +3,107 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapLab R100 Test</title>
+  <title>SnapLab Roaming Booth</title>
   <style>
-    body { font-family: sans-serif; background: #111; color: #fff; text-align: center; padding: 2rem; }
-    button { background: #ff4d94; color: white; border: none; padding: 1rem 2rem; font-size: 1.2rem; border-radius: 12px; cursor: pointer; }
-    pre { text-align: left; background: #222; padding: 1rem; border-radius: 8px; overflow-x: auto; margin-top: 1.5rem; white-space: pre-wrap; }
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    body { margin: 0; background: #0f0f13; color: #fff; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 1rem; }
+    h1 { margin: 0.5rem 0; font-size: 1.4rem; letter-spacing: 1px; color: #ff66a3; }
+    .stage { position: relative; width: 100%; max-width: 480px; aspect-ratio: 3/2; background: #1c1c24; border-radius: 16px; overflow: hidden; border: 2px solid #2e2e3a; display: flex; align-items: center; justify-content: center; }
+    video, img { width: 100%; height: 100%; object-fit: cover; }
+    #countdown { position: absolute; font-size: 6rem; font-weight: 900; text-shadow: 0 4px 20px rgba(0,0,0,0.8); display: none; }
+    .controls { display: flex; gap: 0.75rem; margin-top: 1rem; flex-wrap: wrap; justify-content: center; }
+    button { background: #ff4d94; color: #fff; border: none; padding: 0.9rem 1.5rem; font-size: 1rem; font-weight: 700; border-radius: 12px; cursor: pointer; }
+    button:disabled { background: #444; cursor: not-allowed; }
+    #snapBtn { background: #00c896; }
+    #gallery { display: flex; gap: 0.5rem; margin-top: 1rem; width: 100%; max-width: 480px; overflow-x: auto; }
+    #gallery img { width: 140px; height: 95px; border-radius: 8px; border: 2px solid #ff4d94; flex-shrink: 0; }
+    #status { margin-top: 0.75rem; font-size: 0.85rem; color: #aaa; text-align: center; }
   </style>
 </head>
 <body>
-  <h1>SnapLab R100 Test</h1>
-  <button id="connectBtn">Connect Canon R100</button>
-  <pre id="log">Waiting to connect...</pre>
+  <h1>SNAPLAB ROAMING</h1>
 
-  <script>
-    const logEl = document.getElementById('log');
-    const log = (msg) => { logEl.textContent += '\n' + msg; };
+  <div class="stage">
+    <video id="liveView" autoplay playsinline muted></video>
+    <div id="countdown">3</div>
+  </div>
 
-    document.getElementById('connectBtn').addEventListener('click', async () => {
+  <div class="controls">
+    <button id="connectBtn">1. Connect R100</button>
+    <button id="snapBtn" disabled>2. Take Photo (3s)</button>
+  </div>
+
+  <div id="status">Tap "Connect R100" to start</div>
+  <div id="gallery"></div>
+
+  <script type="module">
+    import { detectCameras } from 'https://esm.sh/tethr@0.11.0';
+
+    const connectBtn = document.getElementById('connectBtn');
+    const snapBtn = document.getElementById('snapBtn');
+    const statusEl = document.getElementById('status');
+    const videoEl = document.getElementById('liveView');
+    const countdownEl = document.getElementById('countdown');
+    const galleryEl = document.getElementById('gallery');
+
+    let cam = null;
+
+    connectBtn.addEventListener('click', async () => {
       try {
-        if (!navigator.usb) {
-          log('Error: WebUSB is not supported in this browser. Make sure you are using Google Chrome.');
+        statusEl.textContent = 'Opening USB picker...';
+        const cameras = await detectCameras();
+        if (!cameras.length) {
+          statusEl.textContent = 'No camera selected.';
           return;
         }
-        const device = await navigator.usb.requestDevice({
-          filters: [{ vendorId: 0x04a9 }]
-        });
 
-        log(`Found: ${device.productName} (VID: 0x${device.vendorId.toString(16)}, PID: 0x${device.productId.toString(16)})`);
+        cam = cameras[0];
+        await cam.open();
+        statusEl.textContent = `Connected to ${cam.name || 'Canon R100'}! Starting live view...`;
 
-        await device.open();
-        if (device.configuration === null) {
-          await device.selectConfiguration(1);
-        }
+        // Start R100 Live View stream
+        const stream = await cam.startLiveview();
+        videoEl.srcObject = stream;
 
-        const iface = device.configuration.interfaces.find(
-          i => i.alternates[0].interfaceClass === 6
-        );
-        await device.claimInterface(iface.interfaceNumber);
-
-        log('SUCCESS! Chrome claimed the Canon R100 PTP interface!');
+        snapBtn.disabled = false;
+        connectBtn.textContent = 'Connected';
+        statusEl.textContent = 'Live View active! Ready to snap.';
       } catch (err) {
-        log('Error: ' + err.message);
+        statusEl.textContent = 'Error: ' + err.message;
       }
+    });
+
+    snapBtn.addEventListener('click', async () => {
+      if (!cam) return;
+      snapBtn.disabled = true;
+
+      // 3-second booth countdown
+      countdownEl.style.display = 'block';
+      for (let i = 3; i >= 1; i--) {
+        countdownEl.textContent = i;
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      countdownEl.style.display = 'none';
+      statusEl.textContent = 'Snapping photo...';
+
+      try {
+        // Trigger shutter and grab the photo file
+        const result = await cam.takePicture();
+        if (result && result.value && result.value.length > 0) {
+          const file = result.value[0];
+          const url = URL.createObjectURL(file);
+          const img = document.createElement('img');
+          img.src = url;
+          galleryEl.prepend(img);
+          statusEl.textContent = 'Photo captured!';
+        } else {
+          statusEl.textContent = 'Shutter fired! Check SD card or buffer.';
+        }
+      } catch (err) {
+        statusEl.textContent = 'Capture error: ' + err.message;
+      }
+
+      snapBtn.disabled = false;
     });
   </script>
 </body>
