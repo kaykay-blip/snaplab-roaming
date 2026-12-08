@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SnapLab R100 Test</title>
+  <style>
+    body { font-family: sans-serif; background: #111; color: #fff; text-align: center; padding: 2rem; }
+    button { background: #ff4d94; color: white; border: none; padding: 1rem 2rem; font-size: 1.2rem; border-radius: 12px; cursor: pointer; }
+    pre { text-align: left; background: #222; padding: 1rem; border-radius: 8px; overflow-x: auto; margin-top: 1.5rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>SnapLab R100 Test</h1>
+  <button id="connectBtn">Connect Canon R100</button>
+  <pre id="log">Waiting to connect...</pre>
+
+  <script>
+    const logEl = document.getElementById('log');
+    const log = (msg) => { logEl.textContent += '\n' + msg; };
+
+    document.getElementById('connectBtn').addEventListener('click', async () => {
+      try {
+        if (!navigator.usb) {
+          log('Error: WebUSB is not supported in this browser. Make sure you are using Google Chrome.');
+          return;
+        }
+        const device = await navigator.usb.requestDevice({
+          filters: [{ vendorId: 0x04a9 }]
+        });
+
+        log(`Found: ${device.productName} (VID: 0x${device.vendorId.toString(16)}, PID: 0x${device.productId.toString(16)})`);
+
+        await device.open();
+        if (device.configuration === null) {
+          await device.selectConfiguration(1);
+        }
+
+        const iface = device.configuration.interfaces.find(
+          i => i.alternates[0].interfaceClass === 6
+        );
+        await device.claimInterface(iface.interfaceNumber);
+
+        log('SUCCESS! Chrome claimed the Canon R100 PTP interface!');
+      } catch (err) {
+        log('Error: ' + err.message);
+      }
+    });
+  </script>
+</body>
+</html>
