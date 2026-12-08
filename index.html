@@ -1,274 +1,1216 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapLab Roaming Booth</title>
-  <style>
-    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
-    body { margin: 0; background: #0f0f13; color: #fff; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 1rem; }
-    h1 { margin: 0.4rem 0; font-size: 1.4rem; letter-spacing: 1px; color: #ff66a3; }
-    .stage { position: relative; width: 100%; max-width: 480px; aspect-ratio: 3/2; background: #1c1c24; border-radius: 16px; overflow: hidden; border: 2px solid #2e2e3a; display: flex; align-items: center; justify-content: center; }
-    canvas { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); z-index: 1; }
-    #countdown {
-      position: absolute;
-      inset: 0;
-      z-index: 10;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      font-size: 7rem;
-      font-weight: 900;
-      color: #ffffff;
-      background: rgba(0, 0, 0, 0.25);
-      text-shadow: 0 4px 25px rgba(0, 0, 0, 0.95);
-      pointer-events: none;
-    }
-    #flash {
-      position: absolute;
-      inset: 0;
-      z-index: 20;
-      background: #fff;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.15s ease-out;
-    }
-    .controls { display: flex; gap: 0.6rem; margin-top: 1rem; flex-wrap: wrap; justify-content: center; }
-    button { background: #ff4d94; color: #fff; border: none; padding: 0.9rem 1.3rem; font-size: 1rem; font-weight: 700; border-radius: 12px; cursor: pointer; }
-    button:disabled { background: #444; cursor: not-allowed; }
-    #snapBtn { background: #00c896; }
-    #stopBtn { background: #e63946; }
-    #status { margin-top: 0.75rem; font-size: 0.85rem; color: #bbb; text-align: center; background: #181820; padding: 0.6rem 1rem; border-radius: 8px; width: 100%; max-width: 480px; }
-  </style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Kaptured By Kay Photobooth — SnapLab Roaming</title>
+<style>
+  :root {
+    --color-primary: #14ae5c;
+    --color-secondary: #f9fe9e;
+    --color-bg: #030806;
+    --color-btn-text: #041208;
+    --font-family: "Allura", cursive;
+  }
+
+  /* Basic */
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--color-bg);
+    font-family: var(--font-family);
+    color: var(--color-secondary);
+    text-align: center;
+  }
+
+  /* Attendant R100 USB Control Bar (Start Screen Only) */
+  #r100-bar {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    right: 14px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-family: system-ui, -apple-system, sans-serif;
+    pointer-events: auto;
+  }
+  #r100-connect-btn {
+    background: #111827;
+    color: #fff;
+    border: 2px solid var(--color-primary);
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  #r100-connect-btn.connected {
+    background: var(--color-primary);
+    color: var(--color-btn-text);
+  }
+  #r100-status {
+    font-size: 0.8rem;
+    color: #374151;
+    background: rgba(255, 255, 255, 0.9);
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid #d1d5db;
+  }
+
+  /* Start & Thankyou share base layout */
+  #start-screen, #thankyou-screen {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+  }
+
+  #start-screen {
+    background: #ffffff;
+    cursor: pointer;
+  }
+
+  #tap-to-start {
+    font-size: 2.5em;
+    margin-top: 30px;
+    color: var(--color-primary);
+    cursor: pointer;
+    animation: pulse 1.5s infinite;
+    z-index: 3;
+    touch-action: manipulation;
+  }
+
+  #thankyou-screen {
+    background: var(--color-bg);
+  }
+
+  #logo { width: 45%; max-width: 650px; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+  /* Screens */
+  #strip-size-screen, #camera-screen, #favourite-screen,
+  #template-screen, #final-screen {
+    display: none;
+    height: 100vh;
+    width: 100vw;
+    background: var(--color-bg);
+    color: var(--color-secondary);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  /* strip options */
+  #strip-options img {
+    width: 180px;
+    aspect-ratio: 3/5;
+    border: 3px solid var(--color-primary);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: transform .2s;
+    object-fit: contain;
+    margin: 6px;
+  }
+  #strip-options img:hover { transform: scale(1.06); }
+
+  /* camera */
+  #camera-stage {
+    position: relative;
+    width: 85%;
+    max-width: 800px;
+    aspect-ratio: 3/2;
+    border: 10px solid var(--color-primary);
+    border-radius: 20px;
+    overflow: hidden;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #camera-canvas, #camera-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+  }
+  #camera-video { display: none; }
+  #shot-counter {
+    position: absolute;
+    top: 14px;
+    right: 18px;
+    font-family: system-ui, sans-serif;
+    font-size: 1rem;
+    font-weight: 700;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 999px;
+    z-index: 5;
+  }
+  #countdown {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%,-50%);
+    font-size: 6.5em;
+    color: var(--color-secondary);
+    text-shadow: 0 4px 24px rgba(0, 0, 0, 0.9);
+    z-index: 6;
+    pointer-events: none;
+  }
+  #screen-flash {
+    position: absolute;
+    inset: 0;
+    background: #ffffff;
+    opacity: 0;
+    z-index: 10;
+    pointer-events: none;
+    transition: opacity 0.15s ease-out;
+  }
+
+  /* favourites */
+  #favourite-header { font-size: 2.6em; color: var(--color-secondary); margin-bottom: 18px; }
+  #favourite-photos { display:flex; flex-wrap:wrap; gap:15px; justify-content:center; max-width:90%; }
+  .fav-photo { width:150px; border:3px solid transparent; border-radius:10px; cursor:pointer; object-fit:cover; }
+  .fav-photo.selected { border-color: var(--color-primary); }
+
+  #next-button { margin-top: 20px; font-size: 1.2em; color: var(--color-btn-text); background: var(--color-primary); padding:10px 22px; border-radius:12px; border:none; cursor:pointer; }
+
+  /* templates */
+  #template-options { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; max-width:90%; }
+  #template-options img { width:120px; border:3px solid var(--color-primary); border-radius:10px; cursor:pointer; }
+
+  /* final */
+  #final-image { max-height: 76vh; width:auto; border:5px solid var(--color-primary); border-radius:18px; display:block; margin: 10px auto; background:var(--color-bg); }
+  #back-to-template, #save, #print { margin:8px; font-size:1.05em; color: var(--color-btn-text); background: var(--color-primary); border:none; padding:10px 20px; border-radius:12px; cursor:pointer; }
+  #upload-status { margin-top: 10px; font-size: 0.95em; color: var(--color-secondary); max-width: 90%; line-height: 1.35; font-family: system-ui, sans-serif; }
+
+  /* thankyou */
+  #thankyou-screen img { width: 90%; max-width:1200px; height:auto; object-fit:cover; transform: scale(0.95); }
+  #thankyou-text { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); font-size:3em; color: var(--color-secondary); z-index:3; text-shadow: 0 0 12px rgba(20, 174, 92, 0.6); }
+
+  /* small responsive tweaks */
+  @media (max-width:900px){
+    #logo { width: 70%; }
+    #camera-stage { width: 92%; border-width: 6px; }
+    .fav-photo{width:120px;}
+    #template-options img{width:90px;}
+    #tap-to-start{font-size:2em;}
+  }
+</style>
 </head>
 <body>
-  <h1>SNAPLAB ROAMING</h1>
 
-  <div class="stage">
-    <canvas id="liveCanvas" width="960" height="640"></canvas>
-    <div id="countdown">3</div>
-    <div id="flash"></div>
+<!-- START -->
+<div id="start-screen">
+  <div id="r100-bar">
+    <button id="r100-connect-btn" type="button">📷 Connect Canon R100</button>
+    <span id="r100-status">Camera: Not connected (or fallback phone cam)</span>
   </div>
+  <img id="logo" src="../logos/snap_lab_logo.png" alt="Snap Lab Photobooths logo">
+  <div id="tap-to-start">Tap to Start</div>
+</div>
 
-  <div class="controls">
-    <button id="connectBtn">1. Connect R100</button>
-    <button id="snapBtn" disabled>2. Take Photo (3s)</button>
-    <button id="stopBtn" disabled>Release / Stop</button>
+<!-- STRIP SIZE -->
+<div id="strip-size-screen">
+  <h1 style="color:#f9fe9e;margin-bottom:18px;">Select Your Strip Size</h1>
+  <div id="strip-options">
+    <img src="../frames/4x1/4x1_example.png" data-size="4x1" alt="4x1 strip example">
+    <img src="../frames/3x2/3x2_example.png" data-size="3x2" alt="3x2 strip example">
+    <img src="../frames/2x2/2x2_example.png" data-size="2x2" alt="2x2 strip example">
   </div>
+</div>
 
-  <div id="status">Ready — tap "1. Connect R100"</div>
+<!-- CAMERA -->
+<div id="camera-screen">
+  <div id="camera-stage">
+    <canvas id="camera-canvas" width="960" height="640"></canvas>
+    <video id="camera-video" autoplay playsinline muted></video>
+    <div id="shot-counter">Photo 1 of 4</div>
+    <div id="countdown"></div>
+    <div id="screen-flash"></div>
+  </div>
+</div>
 
-  <script>
-    const connectBtn = document.getElementById('connectBtn');
-    const snapBtn = document.getElementById('snapBtn');
-    const stopBtn = document.getElementById('stopBtn');
-    const statusEl = document.getElementById('status');
-    const canvas = document.getElementById('liveCanvas');
-    const ctx = canvas.getContext('2d');
-    const countdownEl = document.getElementById('countdown');
-    const flashEl = document.getElementById('flash');
+<!-- FAVOURITES -->
+<div id="favourite-screen">
+  <div id="favourite-header">Pick Your Favourites</div>
+  <div id="favourite-photos"></div>
+  <button id="next-button">Next</button>
+</div>
 
-    const setStatus = (msg) => { statusEl.textContent = msg; };
-    const waitFrame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+<!-- TEMPLATES -->
+<div id="template-screen">
+  <h1 style="color:#f9fe9e;margin-bottom:14px;">Select a Template</h1>
+  <div id="template-options"></div>
+</div>
 
-    let device = null;
-    let epIn = 1;
-    let epOut = 2;
-    let txId = 0;
-    let streaming = false;
-    let usbBusy = false; // Prevents Live View from colliding with shutter commands
+<!-- FINAL -->
+<div id="final-screen">
+  <img id="final-image" src="" alt="Final Strip Preview">
+  <div>
+    <button id="back-to-template">Back</button>
+    <button id="save">Save</button>
+    <button id="print">Print</button>
+  </div>
+  <p id="upload-status" aria-live="polite"></p>
+</div>
 
-    function buildPtpCommand(opCode, params = []) {
-      const len = 12 + params.length * 4;
-      const buf = new ArrayBuffer(len);
-      const view = new DataView(buf);
-      view.setUint32(0, len, true);
-      view.setUint16(4, 1, true);
-      view.setUint16(6, opCode, true);
-      view.setUint32(8, ++txId, true);
-      params.forEach((p, i) => view.setUint32(12 + i * 4, p, true));
-      return buf;
+<!-- FORMAT CHOICE (Strip, GIF, Boomerang) - shown when saving -->
+<div id="format-screen" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.9); z-index:1000; flex-direction:column; justify-content:center; align-items:center;">
+  <h1 style="color:#f9fe9e; margin-bottom:30px;">What format do you want?</h1>
+  <div style="display:flex; gap:30px; justify-content:center; flex-wrap:wrap;">
+    <button id="format-strip" style="font-size:1.3em; padding:15px 30px; background:var(--color-primary); color:var(--color-btn-text); border:none; border-radius:12px; cursor:pointer;">📸 Strip</button>
+    <button id="format-gif" style="font-size:1.3em; padding:15px 30px; background:var(--color-primary); color:var(--color-btn-text); border:none; border-radius:12px; cursor:pointer; display:none;">🎬 GIF</button>
+    <button id="format-boomerang" style="font-size:1.3em; padding:15px 30px; background:var(--color-primary); color:var(--color-btn-text); border:none; border-radius:12px; cursor:pointer; display:none;">🔄 Boomerang</button>
+  </div>
+</div>
+
+<!-- THANK YOU -->
+<div id="thankyou-screen" style="display:none;">
+  <img id="curtain" src="../frames/red_curtain.png" alt="Red Curtain">
+  <div id="thankyou-text">Thank You, Come Again!</div>
+</div>
+
+<script src="../lib/qrcode.js"></script>
+<script src="../lib/gif.js"></script>
+<script>
+/* ---------------------------
+   State & URL Params (Dashboard Settings)
+   --------------------------- */
+let selectedSize = "4x1";
+let photosArray = [];
+let maxSelections = 4;
+let currentTemplateIndex = 0;
+let templateList = [];
+let eventLayout = null;
+
+const urlParams = new URLSearchParams(window.location.search);
+const eventId = urlParams.get('eventId');
+const features = urlParams.get('features') ? urlParams.get('features').split(',') : [];
+const mode = urlParams.get('mode') || 'client'; // Defaults to roaming/client straight-to-strip mode if omitted
+const isClientMode = mode === 'client';
+const clientPhotoCount = Math.min(4, Math.max(3, parseInt(urlParams.get('photoCount'), 10) || 4)); // 3 or 4 shots from dashboard
+const clientAutoPrint = urlParams.get('autoPrint') === 'true'; // Off by default for roaming unless dashboard enables it
+const selectedSizeOverride = urlParams.get('selectedSize');
+if (selectedSizeOverride) selectedSize = selectedSizeOverride;
+
+// Parse and apply theme
+let theme = {
+  colorPrimary: '#14ae5c',
+  colorSecondary: '#f9fe9e',
+  colorBg: '#030806',
+  colorBtnText: '#041208',
+  logoUrl: '../logos/snap_lab_logo.png',
+  fontFamily: 'Allura, cursive'
+};
+
+const themeParam = urlParams.get('theme');
+if (themeParam) {
+  try {
+    theme = { ...theme, ...JSON.parse(decodeURIComponent(themeParam)) };
+  } catch (e) {
+    console.warn('Could not parse theme:', e);
+  }
+}
+
+const root = document.documentElement;
+root.style.setProperty('--color-primary', theme.colorPrimary);
+root.style.setProperty('--color-secondary', theme.colorSecondary);
+root.style.setProperty('--color-bg', theme.colorBg);
+root.style.setProperty('--color-btn-text', theme.colorBtnText);
+root.style.setProperty('--font-family', theme.fontFamily);
+
+document.addEventListener('DOMContentLoaded', () => {
+  const logoImg = document.getElementById('logo');
+  if (logoImg) logoImg.src = theme.logoUrl;
+});
+
+/* ---------------------------
+   Canon R100 WebUSB Controller
+   --------------------------- */
+let r100Device = null;
+let r100EpIn = 1;
+let r100EpOut = 2;
+let r100TxId = 0;
+let r100Streaming = false;
+let r100UsbBusy = false;
+
+const r100ConnectBtn = document.getElementById('r100-connect-btn');
+const r100StatusEl = document.getElementById('r100-status');
+const camCanvas = document.getElementById('camera-canvas');
+const camCtx = camCanvas.getContext('2d');
+const camVideo = document.getElementById('camera-video');
+const countdownEl = document.getElementById('countdown');
+const shotCounterEl = document.getElementById('shot-counter');
+const flashEl = document.getElementById('screen-flash');
+
+const waitFrame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+function buildPtpCommand(opCode, params = []) {
+  const len = 12 + params.length * 4;
+  const buf = new ArrayBuffer(len);
+  const view = new DataView(buf);
+  view.setUint32(0, len, true);
+  view.setUint16(4, 1, true);
+  view.setUint16(6, opCode, true);
+  view.setUint32(8, ++r100TxId, true);
+  params.forEach((p, i) => view.setUint32(12 + i * 4, p, true));
+  return buf;
+}
+
+async function sendPtp(opCode, params = [], dataPayload = null) {
+  while (r100UsbBusy) {
+    await new Promise(r => setTimeout(r, 15));
+  }
+  r100UsbBusy = true;
+  try {
+    await r100Device.transferOut(r100EpOut, buildPtpCommand(opCode, params));
+
+    if (dataPayload) {
+      const dLen = 12 + dataPayload.byteLength;
+      const dBuf = new ArrayBuffer(dLen);
+      const dView = new DataView(dBuf);
+      dView.setUint32(0, dLen, true);
+      dView.setUint16(4, 2, true);
+      dView.setUint16(6, opCode, true);
+      dView.setUint32(8, r100TxId, true);
+      new Uint8Array(dBuf, 12).set(new Uint8Array(dataPayload));
+      await r100Device.transferOut(r100EpOut, dBuf);
     }
 
-    async function sendPtp(opCode, params = [], dataPayload = null) {
-      while (usbBusy) {
-        await new Promise(r => setTimeout(r, 15));
-      }
-      usbBusy = true;
+    let dataChunks = [];
+    let totalExpected = 0;
+    let receivedBytes = 0;
 
-      try {
-        await device.transferOut(epOut, buildPtpCommand(opCode, params));
+    while (true) {
+      const res = await r100Device.transferIn(r100EpIn, 65536);
+      const chunk = new Uint8Array(res.data.buffer);
+      const view = new DataView(chunk.buffer);
+      const type = view.getUint16(4, true);
 
-        if (dataPayload) {
-          const dLen = 12 + dataPayload.byteLength;
-          const dBuf = new ArrayBuffer(dLen);
-          const dView = new DataView(dBuf);
-          dView.setUint32(0, dLen, true);
-          dView.setUint16(4, 2, true);
-          dView.setUint16(6, opCode, true);
-          dView.setUint32(8, txId, true);
-          new Uint8Array(dBuf, 12).set(new Uint8Array(dataPayload));
-          await device.transferOut(epOut, dBuf);
+      if (type === 2) {
+        totalExpected = view.getUint32(0, true);
+        dataChunks.push(chunk.slice(12));
+        receivedBytes += chunk.byteLength;
+        while (receivedBytes < totalExpected) {
+          const next = await r100Device.transferIn(r100EpIn, 65536);
+          const nextArr = new Uint8Array(next.data.buffer);
+          dataChunks.push(nextArr);
+          receivedBytes += nextArr.byteLength;
         }
+      } else if (type === 3) {
+        const respCode = view.getUint16(6, true);
+        const merged = new Uint8Array(dataChunks.reduce((a, b) => a + b.byteLength, 0));
+        let offset = 0;
+        for (const c of dataChunks) { merged.set(c, offset); offset += c.byteLength; }
+        return { respCode, data: merged };
+      }
+    }
+  } finally {
+    r100UsbBusy = false;
+  }
+}
 
-        let dataChunks = [];
-        let totalExpected = 0;
-        let receivedBytes = 0;
+function extractJpeg(bytes) {
+  let start = -1;
+  for (let i = 0; i < bytes.length - 1; i++) {
+    if (bytes[i] === 0xFF && bytes[i + 1] === 0xD8) { start = i; break; }
+  }
+  if (start === -1) return null;
+  return new Blob([bytes.slice(start)], { type: 'image/jpeg' });
+}
 
-        while (true) {
-          const res = await device.transferIn(epIn, 65536);
-          const chunk = new Uint8Array(res.data.buffer);
-          const view = new DataView(chunk.buffer);
-          const type = view.getUint16(4, true);
-
-          if (type === 2) {
-            totalExpected = view.getUint32(0, true);
-            dataChunks.push(chunk.slice(12));
-            receivedBytes += chunk.byteLength;
-            while (receivedBytes < totalExpected) {
-              const next = await device.transferIn(epIn, 65536);
-              const nextArr = new Uint8Array(next.data.buffer);
-              dataChunks.push(nextArr);
-              receivedBytes += nextArr.byteLength;
-            }
-          } else if (type === 3) {
-            const respCode = view.getUint16(6, true);
-            const merged = new Uint8Array(dataChunks.reduce((a, b) => a + b.byteLength, 0));
-            let offset = 0;
-            for (const c of dataChunks) { merged.set(c, offset); offset += c.byteLength; }
-            return { respCode, data: merged };
+async function r100LiveViewLoop() {
+  while (r100Streaming && r100Device && r100Device.opened) {
+    if (!r100UsbBusy) {
+      try {
+        const res = await sendPtp(0x9153, [0x00100000]);
+        if (res.data && res.data.byteLength > 100) {
+          const blob = extractJpeg(res.data);
+          if (blob) {
+            const bmp = await createImageBitmap(blob);
+            camCtx.drawImage(bmp, 0, 0, camCanvas.width, camCanvas.height);
+            bmp.close();
           }
         }
-      } finally {
-        usbBusy = false;
+      } catch (_) {
+        // Ignore transient busy frame
       }
     }
+    await new Promise(r => setTimeout(r, 55));
+  }
+}
 
-    function extractJpeg(bytes) {
-      let start = -1;
-      for (let i = 0; i < bytes.length - 1; i++) {
-        if (bytes[i] === 0xFF && bytes[i + 1] === 0xD8) { start = i; break; }
-      }
-      if (start === -1) return null;
-      return new Blob([bytes.slice(start)], { type: 'image/jpeg' });
+// Connect Canon R100 button (stopPropagation prevents triggering Tap to Start)
+r100ConnectBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  try {
+    if (!navigator.usb) {
+      r100StatusEl.textContent = 'WebUSB not supported — open in Google Chrome';
+      return;
+    }
+    r100StatusEl.textContent = 'Select Canon Digital Camera...';
+    r100Device = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x04a9 }] });
+    await r100Device.open();
+    if (r100Device.configuration === null) await r100Device.selectConfiguration(1);
+
+    const iface = r100Device.configuration.interfaces.find(i => i.alternates[0].interfaceClass === 6);
+    await r100Device.claimInterface(iface.interfaceNumber);
+
+    for (const ep of iface.alternates[0].endpoints) {
+      if (ep.type === 'bulk' && ep.direction === 'in') r100EpIn = ep.endpointNumber;
+      if (ep.type === 'bulk' && ep.direction === 'out') r100EpOut = ep.endpointNumber;
     }
 
-    async function liveViewLoop() {
-      while (streaming && device && device.opened) {
-        if (!usbBusy) {
-          try {
-            const res = await sendPtp(0x9153, [0x00100000]);
-            if (res.data && res.data.byteLength > 100) {
-              const blob = extractJpeg(res.data);
-              if (blob) {
-                const bmp = await createImageBitmap(blob);
-                ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-                bmp.close();
-              }
-            }
-          } catch (e) {
-            // Skip busy frame
-          }
-        }
-        await new Promise(r => setTimeout(r, 60));
-      }
-    }
+    r100StatusEl.textContent = 'Activating R100 Remote Mode...';
+    await sendPtp(0x1002, [1]);
+    await sendPtp(0x9114, [1]);
+    await sendPtp(0x9115, [1]);
 
-    connectBtn.addEventListener('click', async () => {
+    const propBuf = new ArrayBuffer(12);
+    const propView = new DataView(propBuf);
+    propView.setUint32(0, 12, true);
+    propView.setUint32(4, 0xD1B0, true);
+    propView.setUint32(8, 2, true);
+    await sendPtp(0x9110, [], propBuf);
+
+    r100ConnectBtn.textContent = '✅ Canon R100 Ready';
+    r100ConnectBtn.classList.add('connected');
+    r100StatusEl.textContent = `R100 Connected (${clientPhotoCount}-shot roaming mode)`;
+  } catch (err) {
+    r100Device = null;
+    r100StatusEl.textContent = 'R100 Error: ' + err.message;
+  }
+});
+
+/* ---------------------------
+   Gallery & Server Helpers
+   --------------------------- */
+function getGalleryOrigin() {
+  if (typeof window.PHOTOBOOTH_GALLERY_ORIGIN === 'string' && window.PHOTOBOOTH_GALLERY_ORIGIN.trim()) {
+    return window.PHOTOBOOTH_GALLERY_ORIGIN.replace(/\/$/, '');
+  }
+  const protocol = (location.protocol === 'http:' || location.protocol === 'https:') ? location.protocol : 'http:';
+  const host = location.hostname || 'localhost';
+  if (String(location.port) === '3847') return `${protocol}//${host}:3847`;
+  if (location.port) return `${protocol}//${host}:${location.port}`;
+  return `${protocol}//${host}:3847`;
+}
+
+let cachedQrLinkBase = null;
+let qrLinkBasePromise = null;
+async function getQrLinkBase() {
+  if (typeof window.PHOTOBOOTH_GALLERY_ORIGIN === 'string' && window.PHOTOBOOTH_GALLERY_ORIGIN.trim()) {
+    return window.PHOTOBOOTH_GALLERY_ORIGIN.replace(/\/$/, '');
+  }
+  if (cachedQrLinkBase) return cachedQrLinkBase;
+  if (!qrLinkBasePromise) {
+    qrLinkBasePromise = (async () => {
+      const origin =
+        typeof location !== 'undefined' &&
+        location.origin &&
+        (location.protocol === 'http:' || location.protocol === 'https:')
+          ? location.origin.replace(/\/$/, '')
+          : getGalleryOrigin();
       try {
-        setStatus('Opening USB picker...');
-        device = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x04a9 }] });
-        await device.open();
-        if (device.configuration === null) await device.selectConfiguration(1);
-
-        const iface = device.configuration.interfaces.find(i => i.alternates[0].interfaceClass === 6);
-        await device.claimInterface(iface.interfaceNumber);
-
-        for (const ep of iface.alternates[0].endpoints) {
-          if (ep.type === 'bulk' && ep.direction === 'in') epIn = ep.endpointNumber;
-          if (ep.type === 'bulk' && ep.direction === 'out') epOut = ep.endpointNumber;
+        const r = await fetch(`${origin}/api/booth-config`);
+        if (r.ok) {
+          const j = await r.json();
+          const pub = j && j.publicGalleryOrigin && String(j.publicGalleryOrigin).trim();
+          if (pub) return pub.replace(/\/$/, '');
         }
-
-        setStatus('Initializing Canon Remote Mode...');
-        await sendPtp(0x1002, [1]);
-        await sendPtp(0x9114, [1]);
-        await sendPtp(0x9115, [1]);
-
-        const propBuf = new ArrayBuffer(12);
-        const propView = new DataView(propBuf);
-        propView.setUint32(0, 12, true);
-        propView.setUint32(4, 0xD1B0, true);
-        propView.setUint32(8, 2, true);
-        await sendPtp(0x9110, [], propBuf);
-
-        streaming = true;
-        liveViewLoop();
-
-        connectBtn.textContent = 'Connected';
-        snapBtn.disabled = false;
-        stopBtn.disabled = false;
-        setStatus('Live View active! Ready to snap.');
-      } catch (err) {
-        setStatus('Error: ' + err.message);
-      }
+      } catch (_) {}
+      return origin;
+    })().then((b) => {
+      cachedQrLinkBase = b;
+      return b;
     });
+  }
+  return qrLinkBasePromise;
+}
 
-    snapBtn.addEventListener('click', async () => {
-      if (!device || !device.opened) return;
-      snapBtn.disabled = true;
+function getUploadApiBase() {
+  if (typeof window.PHOTOBOOTH_GALLERY_ORIGIN === 'string' && window.PHOTOBOOTH_GALLERY_ORIGIN.trim()) {
+    return window.PHOTOBOOTH_GALLERY_ORIGIN.replace(/\/$/, '');
+  }
+  if (
+    typeof location !== 'undefined' &&
+    location.origin &&
+    (location.protocol === 'http:' || location.protocol === 'https:')
+  ) {
+    return location.origin.replace(/\/$/, '');
+  }
+  return getGalleryOrigin();
+}
 
-      // 1. Run visible 3-2-1 countdown over live view
-      countdownEl.style.display = 'flex';
-      for (let i = 3; i >= 1; i--) {
-        countdownEl.textContent = i;
-        setStatus(`Get ready... ${i}`);
-        await waitFrame();
-        await new Promise(r => setTimeout(r, 950));
-      }
-      countdownEl.style.display = 'none';
+let finalSessionId = null;
+let finalGalleryUrl = null;
+let lastFinalCanvas = null;
+let gifFileBlob = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+let sessionVideoBlob = null;
+let uploadDebounceTimer = null;
+
+function pickRecorderMime() {
+  const candidates = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+  for (const m of candidates) {
+    if (MediaRecorder.isTypeSupported(m)) return m;
+  }
+  return '';
+}
+
+function startSessionRecording(stream) {
+  recordedChunks = [];
+  sessionVideoBlob = null;
+  if (typeof MediaRecorder === 'undefined') return;
+  const mime = pickRecorderMime();
+  try {
+    mediaRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+  } catch {
+    try { mediaRecorder = new MediaRecorder(stream); } catch { mediaRecorder = null; return; }
+  }
+  mediaRecorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size) recordedChunks.push(ev.data);
+  };
+  mediaRecorder.start(1000);
+}
+
+function stopSessionRecording() {
+  return new Promise((resolve) => {
+    if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+      sessionVideoBlob = recordedChunks.length ? new Blob(recordedChunks, { type: 'video/webm' }) : null;
+      mediaRecorder = null;
+      resolve();
+      return;
+    }
+    mediaRecorder.onstop = () => {
+      const t = mediaRecorder.mimeType || 'video/webm';
+      sessionVideoBlob = recordedChunks.length ? new Blob(recordedChunks, { type: t }) : null;
+      mediaRecorder = null;
+      resolve();
+    };
+    try { mediaRecorder.requestData && mediaRecorder.requestData(); } catch (_) {}
+    mediaRecorder.stop();
+  });
+}
+
+function drawQrOnCanvas(ctx, finalCanvas, text, sizeKey) {
+  if (typeof QRCode === 'undefined') return;
+  const qrSize = sizeKey === '4x1' ? 200 : 150;
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:fixed;left:-9999px;top:0;overflow:hidden;width:320px;height:320px';
+  document.body.appendChild(wrap);
+  try {
+    new QRCode(wrap, {
+      text,
+      width: qrSize,
+      height: qrSize,
+      colorDark: '#000000',
+      colorLight: '#ffffff',
+      correctLevel: QRCode.CorrectLevel.M
+    });
+    const qc = wrap.querySelector('canvas');
+    if (!qc) return;
+    const pad = 12;
+    const captionH = 38;
+    const boxW = qc.width + pad * 2;
+    const boxH = qc.height + pad * 2 + captionH;
+    const x0 = (finalCanvas.width - boxW) / 2;
+    const bottomInset = sizeKey === '3x2' ? 80 : sizeKey === '4x1' ? 28 : 22;
+    const y0 = finalCanvas.height - boxH - bottomInset;
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x0, y0, boxW, boxH);
+    ctx.drawImage(qc, x0 + pad, y0 + pad);
+    ctx.fillStyle = '#111111';
+    ctx.font = '600 14px system-ui, Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Scan for video & digital strip', finalCanvas.width / 2, y0 + pad + qc.height + captionH / 2);
+    ctx.restore();
+  } finally {
+    wrap.remove();
+  }
+}
+
+function setUploadStatus(msg, tone) {
+  const el = document.getElementById('upload-status');
+  if (!el) return;
+  el.textContent = msg || '';
+  if (tone === 'ok') el.style.color = 'var(--color-primary)';
+  else if (tone === 'err') el.style.color = '#ff9e9e';
+  else el.style.color = 'var(--color-secondary)';
+}
+
+function scheduleGalleryUpload() {
+  clearTimeout(uploadDebounceTimer);
+  return new Promise(resolve => {
+    uploadDebounceTimer = setTimeout(() => {
+      performGalleryUpload();
+      uploadDebounceTimer = null;
+      setTimeout(resolve, 1000);
+    }, 450);
+  });
+}
+
+async function performGalleryUpload() {
+  if (!eventId || !finalSessionId || (!lastFinalCanvas && !gifFileBlob)) return;
+  setUploadStatus('Saving to library…', 'wait');
+  try {
+    const api = getUploadApiBase();
+    const fd = new FormData();
+    if (finalSessionId) fd.append('sessionId', finalSessionId);
+
+    if (gifFileBlob) {
+      fd.append('strip', gifFileBlob, `${selectedEffect}.gif`);
+    } else {
+      const stripBlob = await new Promise((res) => lastFinalCanvas.toBlob(res, 'image/png', 0.95));
+      if (!stripBlob) throw new Error('Could not encode strip');
+      fd.append('strip', stripBlob, 'strip.png');
+    }
+
+    const sessionPhotos = Array.isArray(window.__lastSessionPhotos) ? window.__lastSessionPhotos : [];
+    for (let i = 0; i < sessionPhotos.length; i++) {
+      try {
+        const photoBlob = await fetch(sessionPhotos[i]).then(r => r.blob());
+        fd.append('photos', photoBlob, `photo-${i + 1}.png`);
+      } catch (_) {}
+    }
+
+    if (sessionVideoBlob && sessionVideoBlob.size > 0 && features.includes('qr_video') && selectedEffect === 'strip') {
+      fd.append('video', sessionVideoBlob, 'session.webm');
+    }
+    const res = await fetch(`${api}/upload/${eventId}`, { method: 'POST', body: fd });
+    if (!res.ok) throw new Error(await res.text());
+    setUploadStatus('Saved to library! Share the link with guests.', 'ok');
+  } catch (e) {
+    console.warn(e);
+    setUploadStatus('Save failed — check server.', 'err');
+  }
+}
+
+/* ---------------------------
+   Screen Navigation & Tap to Start
+   --------------------------- */
+const startScreen = document.getElementById('start-screen');
+const stripScreen = document.getElementById('strip-size-screen');
+const cameraScreen = document.getElementById('camera-screen');
+const favouriteScreen = document.getElementById('favourite-screen');
+const templateScreen = document.getElementById('template-screen');
+const finalScreen = document.getElementById('final-screen');
+const formatScreen = document.getElementById('format-screen');
+const thankyouScreen = document.getElementById('thankyou-screen');
+
+function showScreen(screenEl) {
+  [startScreen, stripScreen, cameraScreen, favouriteScreen, templateScreen, finalScreen, thankyouScreen].forEach(s => {
+    s.style.display = 'none';
+  });
+  screenEl.style.display = 'flex';
+}
+
+let boothStarting = false;
+function startBooth() {
+  if (boothStarting) return;
+  boothStarting = true;
+  setTimeout(() => { boothStarting = false; }, 600);
+
+  if (isClientMode) {
+    selectedSize = selectedSizeOverride || selectedSize;
+    maxSelections = clientPhotoCount; // 3 or 4 shots straight into strip
+    showScreen(cameraScreen);
+    startCamera();
+  } else {
+    showScreen(stripScreen);
+  }
+  void getQrLinkBase();
+
+  if (eventId && features.includes('custom_screen')) {
+    fetch(`/custom-assets/${eventId}/screen`)
+      .then(r => {
+        if (r.ok) {
+          const logo = document.getElementById('logo');
+          if (logo) logo.src = `/custom-assets/${eventId}/screen`;
+        }
+      })
+      .catch(() => {});
+  }
+}
+
+// Single clean listener (no duplicate inline onclick)
+startScreen.addEventListener('click', (e) => {
+  if (e.target.closest('#r100-bar')) return;
+  startBooth();
+});
+
+document.querySelectorAll('#strip-options img').forEach(img => {
+  img.addEventListener('click', () => {
+    selectedSize = img.dataset.size;
+    maxSelections = isClientMode ? clientPhotoCount : ((selectedSize === '3x2') ? 6 : 4);
+    showScreen(cameraScreen);
+    startCamera();
+  });
+});
+
+/* ---------------------------
+   Camera Session (Canon R100 WebUSB + Fallback)
+   --------------------------- */
+async function startCamera() {
+  photosArray = [];
+  const captureTarget = isClientMode ? clientPhotoCount : 10;
+
+  // 1. Use Canon R100 if connected via WebUSB
+  if (r100Device && r100Device.opened) {
+    camCanvas.style.display = 'block';
+    camVideo.style.display = 'none';
+    r100Streaming = true;
+    r100LiveViewLoop();
+    await runR100CaptureSequence(captureTarget);
+    return;
+  }
+
+  // 2. Fallback to S25 built-in camera if R100 wasn't connected
+  camCanvas.style.display = 'none';
+  camVideo.style.display = 'block';
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    navigator.mediaDevices.getUserMedia({ video: true }).then(async stream => {
+      camVideo.srcObject = stream;
+      startSessionRecording(stream);
+      await camVideo.play();
+      await runWebcamCaptureSequence(captureTarget, stream);
+    }).catch(() => {
+      alert('Camera access denied or unavailable.');
+      showScreen(startScreen);
+    });
+  }
+}
+
+async function runR100CaptureSequence(totalShots) {
+  for (let shot = 0; shot < totalShots; shot++) {
+    shotCounterEl.textContent = `Photo ${shot + 1} of ${totalShots}`;
+    countdownEl.style.display = 'block';
+
+    // Visible 3 - 2 - 1 countdown
+    for (let cd = 3; cd >= 1; cd--) {
+      countdownEl.textContent = cd;
       await waitFrame();
+      await new Promise(r => setTimeout(r, 950));
+    }
 
-      // 2. Pause Live View cleanly so shutter release cannot collide
-      streaming = false;
-      while (usbBusy) {
-        await new Promise(r => setTimeout(r, 20));
-      }
+    countdownEl.textContent = '📸';
+    await waitFrame();
 
-      setStatus('Taking single photo...');
-      flashEl.style.opacity = '0.85';
-      setTimeout(() => { flashEl.style.opacity = '0'; }, 180);
+    // Pause Live View cleanly so shutter release cannot collide
+    r100Streaming = false;
+    while (r100UsbBusy) {
+      await new Promise(r => setTimeout(r, 20));
+    }
 
-      try {
-        // Full shutter press, short hold, and guaranteed release
-        await sendPtp(0x9128, [3, 0]);
-        await new Promise(r => setTimeout(r, 150));
-        await sendPtp(0x9129, [3]);
-        setStatus('Single photo taken! Saved to R100 SD card.');
-      } catch (err) {
-        setStatus('Shutter error: ' + err.message);
-      }
+    // Screen flash effect
+    flashEl.style.opacity = '0.85';
+    setTimeout(() => { flashEl.style.opacity = '0'; }, 180);
 
-      // 3. Resume Live View after camera finishes writing photo
-      await new Promise(r => setTimeout(r, 600));
-      streaming = true;
-      liveViewLoop();
-      snapBtn.disabled = false;
-    });
-
-    // Emergency release button in case shutter ever sticks
-    stopBtn.addEventListener('click', async () => {
-      streaming = false;
-      usbBusy = false;
-      if (device && device.opened) {
-        try {
-          await sendPtp(0x9129, [3]);
-          await sendPtp(0x9129, [1]);
-          setStatus('Shutter released and Live View paused.');
-        } catch (e) {
-          setStatus('Reset sent.');
+    try {
+      // Grab the crisp live frame from the R100 sensor right before firing shutter
+      const liveFrameRes = await sendPtp(0x9153, [0x00100000]);
+      if (liveFrameRes.data && liveFrameRes.data.byteLength > 100) {
+        const blob = extractJpeg(liveFrameRes.data);
+        if (blob) {
+          const bmp = await createImageBitmap(blob);
+          camCtx.drawImage(bmp, 0, 0, camCanvas.width, camCanvas.height);
+          bmp.close();
         }
       }
+
+      // Save mirrored canvas frame into photosArray for the strip
+      photosArray.push(camCanvas.toDataURL('image/png'));
+
+      // Fire physical R100 shutter (saves full 24.1MP raw/JPEG to R100 SD card)
+      await sendPtp(0x9128, [3, 0]);
+      await new Promise(r => setTimeout(r, 150));
+      await sendPtp(0x9129, [3]);
+    } catch (err) {
+      console.warn('R100 shot warning:', err);
+      photosArray.push(camCanvas.toDataURL('image/png'));
+    }
+
+    countdownEl.textContent = '';
+    await new Promise(r => setTimeout(r, 650));
+
+    // Resume live preview for next shot
+    if (shot < totalShots - 1) {
+      r100Streaming = true;
+      r100LiveViewLoop();
+      await new Promise(r => setTimeout(r, 600));
+    }
+  }
+
+  r100Streaming = false;
+  if (isClientMode) {
+    loadTemplates();
+  } else {
+    showFavourites();
+  }
+}
+
+async function runWebcamCaptureSequence(totalShots, stream) {
+  const c = document.createElement('canvas');
+  const cx = c.getContext('2d');
+  for (let shot = 0; shot < totalShots; shot++) {
+    shotCounterEl.textContent = `Photo ${shot + 1} of ${totalShots}`;
+    for (let cd = 3; cd >= 1; cd--) {
+      countdownEl.textContent = cd;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    countdownEl.textContent = '📸';
+    c.width = camVideo.videoWidth || 1280;
+    c.height = camVideo.videoHeight || 720;
+    cx.drawImage(camVideo, 0, 0, c.width, c.height);
+    photosArray.push(c.toDataURL('image/png'));
+    await new Promise(r => setTimeout(r, 800));
+    countdownEl.textContent = '';
+    await new Promise(r => setTimeout(r, 800));
+  }
+  await stopSessionRecording();
+  stream.getTracks().forEach(t => t.stop());
+  if (isClientMode) {
+    loadTemplates();
+  } else {
+    showFavourites();
+  }
+}
+
+/* ---------------------------
+   Show favourites page (Market Mode)
+   --------------------------- */
+function showFavourites() {
+  if (isClientMode) return;
+  showScreen(favouriteScreen);
+  const container = document.getElementById('favourite-photos');
+  container.innerHTML = '';
+  photosArray.forEach(src => {
+    const img = document.createElement('img');
+    img.src = src;
+    img.className = 'fav-photo';
+    img.addEventListener('click', () => {
+      if (img.classList.contains('selected')) {
+        img.classList.remove('selected');
+      } else {
+        const currently = document.querySelectorAll('.fav-photo.selected').length;
+        if (currently < maxSelections) img.classList.add('selected');
+      }
     });
-  </script>
+    container.appendChild(img);
+  });
+}
+
+let selectedEffect = 'strip';
+document.getElementById('next-button').addEventListener('click', () => {
+  const selected = document.querySelectorAll('.fav-photo.selected');
+  if (selected.length !== maxSelections) {
+    alert(`Please select ${maxSelections} photos.`);
+    return;
+  }
+  loadTemplates();
+});
+
+/* ---------------------------
+   Load & Render Templates
+   --------------------------- */
+function loadTemplates() {
+  let templates = [];
+  const defaultTemplates = [];
+  const folder = `../frames/${selectedSize}/`;
+
+  if (selectedSize === '4x1') {
+    defaultTemplates.push('4x1_baby_pink.png', '4x1_black.png', '4x1_blue.png', '4x1_grey.png', '4x1_hot_pink.png', '4x1_lilac.png', '4x1_white.png', '4x1_butter_yellow.png');
+  } else if (selectedSize === '2x2') {
+    defaultTemplates.push('2x2_black.png', '2x2_blue.png', '2x2_butter_yellow.png', '2x2_lilac.png', '2x2_gradient_yellow_pink.png', '2x2_pastel_green.png', '2x2_pastel_purple.png', '2x2_white.png');
+  } else if (selectedSize === '3x2') {
+    defaultTemplates.push('3x2_black.png', '3x2_blue_purple.png', '3x2_butter_yellow.png', '3x2_gradient_green_blue.png', '3x2_gradient_grey.png', '3x2_gradient_insta.png', '3x2_gradient_yellow_pink.png', '3x2_pastel_purple.png', '3x2_pink.png');
+  }
+
+  templates = defaultTemplates.map(t => ({ src: folder + t, size: selectedSize }));
+
+  const render = () => renderTemplateOptions(templates);
+  const loadEventConfig = eventId
+    ? fetch(`/api/event-config/${eventId}`).then(r => r.ok ? r.json() : null).catch(() => null)
+    : Promise.resolve(null);
+
+  if (eventId && features.includes('custom_templates')) {
+    fetch(`/api/custom-templates/${eventId}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.templates && data.templates.length) {
+          const custom = data.templates.map((_, i) => ({ src: `/custom-assets/${eventId}/template-${i}`, size: 'custom' }));
+          templates = isClientMode ? custom : templates.concat(custom);
+        }
+        loadEventConfig.then(config => { eventLayout = config && config.layout ? config.layout : null; render(); });
+      })
+      .catch(() => loadEventConfig.then(config => { eventLayout = config && config.layout ? config.layout : null; render(); }));
+  } else {
+    loadEventConfig.then(config => { eventLayout = config && config.layout ? config.layout : null; render(); });
+  }
+}
+
+async function renderTemplateOptions(templates) {
+  templateList = templates.map(t => ({ src: t.src, size: t.size }));
+  currentTemplateIndex = 0;
+
+  if (isClientMode) {
+    finalSessionId = crypto.randomUUID();
+    const qrBase = await getQrLinkBase();
+    finalGalleryUrl = eventId ? `${qrBase}/library/${eventId}` : null;
+    setUploadStatus('', '');
+    showScreen(finalScreen);
+    const chosenTemplateSrc = templateList.length ? templateList[0].src : null;
+    generateFinal(
+      eventLayout ? null : chosenTemplateSrc,
+      (features.includes('qr_video') && finalGalleryUrl) ? finalGalleryUrl : null,
+      photosArray.slice(0, clientPhotoCount),
+      eventLayout
+    );
+    return;
+  }
+
+  const templateOptions = document.getElementById('template-options');
+  templateOptions.innerHTML = '';
+  templateList.forEach((t, idx) => {
+    const img = document.createElement('img');
+    img.src = t.src;
+    img.alt = `template-${idx}`;
+    img.addEventListener('click', async () => {
+      currentTemplateIndex = idx;
+      finalSessionId = crypto.randomUUID();
+      const qrBase = await getQrLinkBase();
+      finalGalleryUrl = eventId ? `${qrBase}/library/${eventId}` : null;
+      setUploadStatus('', '');
+      showScreen(finalScreen);
+      generateFinal(templateList[currentTemplateIndex].src, (features.includes('qr_video') && finalGalleryUrl) ? finalGalleryUrl : null);
+    });
+    templateOptions.appendChild(img);
+  });
+
+  showScreen(templateScreen);
+}
+
+/* ---------------------------
+   Generate Final Strip (Supports 3 or 4 Photos)
+   --------------------------- */
+function generateFinal(templateSrc, qrUrl, selectedPhotos = null, layoutConfig = null) {
+  const finalCanvas = document.createElement('canvas');
+  const ctx = finalCanvas.getContext('2d');
+  const templateImg = new Image();
+  const selectedPhotosList = Array.from(selectedPhotos || Array.from(document.querySelectorAll('.fav-photo.selected')).map(p => p.src));
+  const activeLayout = layoutConfig || eventLayout;
+
+  if (activeLayout && selectedPhotosList.length) {
+    const layers = Array.isArray(activeLayout.layers) ? activeLayout.layers : (activeLayout.layers = []);
+    const photoLayers = layers.filter(layer => layer.type === 'photo');
+    const placedPhotos = new Set(photoLayers.map(layer => layer.photoIndex));
+    selectedPhotosList.forEach((_, index) => {
+      if (placedPhotos.has(index)) return;
+      const photoCount = selectedPhotosList.length;
+      layers.push({
+        type: 'photo',
+        photoIndex: index,
+        x: 8,
+        y: 8 + index * (84 / photoCount),
+        width: 84,
+        height: Math.max(8, 78 / photoCount),
+        z: layers.length + 1
+      });
+    });
+  }
+
+  window.__lastSessionPhotos = selectedPhotosList;
+  if (templateSrc) templateImg.src = templateSrc;
+
+  if (activeLayout) {
+    finalCanvas.width = activeLayout.format === '2x6' ? 600 : 1200;
+    finalCanvas.height = 1800;
+  } else if (selectedSize === '4x1') {
+    finalCanvas.width = 600;
+    finalCanvas.height = 1800;
+  } else {
+    finalCanvas.width = 1200;
+    finalCanvas.height = 1800;
+  }
+
+  let slots = [];
+  if (activeLayout) {
+    drawLayoutForPhotos();
+    return;
+  } else if (selectedSize === '2x2') {
+    const insetX = 48, insetTop = 96, insetBottom = 200, gap = 30;
+    const pw = (1200 - insetX * 2 - gap) / 2;
+    const ph = (1800 - insetTop - insetBottom - gap) / 2;
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 2; c++) {
+        slots.push({ x: insetX + c * (pw + gap), y: insetTop + r * (ph + gap), w: pw, h: ph });
+      }
+    }
+  } else {
+    // 4x1 strip: automatically adjusts to 3 or 4 vertical photo slots
+    const rows = selectedPhotosList.length === 3 ? 3 : 4;
+    const marginX = 24;
+    const topY = 24;
+    const bottomPad = rows === 3 ? 220 : 140;
+    const gap = 16;
+    const pw = finalCanvas.width - marginX * 2;
+    const ph = (finalCanvas.height - topY - bottomPad - gap * (rows - 1)) / rows;
+    for (let i = 0; i < rows; i++) {
+      slots.push({ x: marginX, y: topY + i * (ph + gap), w: pw, h: ph });
+    }
+  }
+
+  let photosDrawn = false;
+  const startDrawingPhotos = () => {
+    if (photosDrawn) return;
+    photosDrawn = true;
+    drawPhotosOntoSlots();
+  };
+
+  if (templateSrc) {
+    templateImg.onload = () => {
+      const scale = Math.min(finalCanvas.width / templateImg.width, finalCanvas.height / templateImg.height);
+      const tW = templateImg.width * scale;
+      const tH = templateImg.height * scale;
+      ctx.drawImage(templateImg, (finalCanvas.width - tW) / 2, (finalCanvas.height - tH) / 2, tW, tH);
+      startDrawingPhotos();
+    };
+    templateImg.onerror = () => {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+      startDrawingPhotos();
+    };
+    if (templateImg.complete && templateImg.naturalWidth !== 0) templateImg.onload();
+  } else {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+    startDrawingPhotos();
+  }
+
+  function drawPhotosOntoSlots() {
+    const drawPromises = selectedPhotosList.map((photoSrc, i) => {
+      const slot = slots[i];
+      if (!slot) return Promise.resolve();
+      return new Promise(resolve => {
+        const img = new Image();
+        img.src = photoSrc;
+        img.onload = () => {
+          const scaleImg = Math.max(slot.w / img.width, slot.h / img.height);
+          const sw = slot.w / scaleImg;
+          const sh = slot.h / scaleImg;
+          const sx = Math.max(0, (img.width - sw) / 2);
+          const sy = Math.max(0, (img.height - sh) / 2);
+          ctx.drawImage(img, sx, sy, sw, sh, slot.x, slot.y, slot.w, slot.h);
+          resolve();
+        };
+        img.onerror = () => resolve();
+      });
+    });
+
+    Promise.all(drawPromises).then(() => {
+      if (qrUrl && selectedEffect === 'strip') {
+        try { drawQrOnCanvas(ctx, finalCanvas, qrUrl, selectedSize); } catch (_) {}
+      }
+      document.getElementById('final-image').src = finalCanvas.toDataURL('image/png');
+      lastFinalCanvas = finalCanvas;
+      scheduleGalleryUpload();
+      if (clientAutoPrint) void printFinalStrip();
+    });
+  }
+
+  function drawLayoutForPhotos() {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+    const layers = Array.isArray(activeLayout.layers) ? activeLayout.layers.slice() : [];
+    if (activeLayout.designUrl) layers.push({ type: 'design', x: 0, y: 0, width: 100, height: 100, z: Number(activeLayout.designZ) || 0 });
+    layers.sort((a, b) => (a.z || 0) - (b.z || 0));
+    const loadImage = src => new Promise(resolve => { const img = new Image(); img.onload = () => resolve(img); img.onerror = () => resolve(null); img.src = src; });
+    Promise.all(layers.map(layer => {
+      const src = layer.type === 'design'
+        ? activeLayout.designUrl
+        : layer.type === 'image'
+          ? (activeLayout.imageUrls || [])[layer.assetIndex]
+          : selectedPhotosList[layer.photoIndex];
+      return src ? loadImage(src).then(img => ({ layer, img })) : Promise.resolve({ layer, img: null });
+    })).then(items => {
+      items.forEach(({ layer, img }) => {
+        if (!img) return;
+        const x = finalCanvas.width * layer.x / 100;
+        const y = finalCanvas.height * layer.y / 100;
+        const w = finalCanvas.width * layer.width / 100;
+        const h = finalCanvas.height * layer.height / 100;
+        if (layer.type === 'photo') {
+          const scale = Math.max(w / img.width, h / img.height);
+          const sw = w / scale, sh = h / scale;
+          ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h);
+        } else {
+          ctx.drawImage(img, x, y, w, h);
+        }
+      });
+      document.getElementById('final-image').src = finalCanvas.toDataURL('image/png');
+      lastFinalCanvas = finalCanvas;
+      scheduleGalleryUpload();
+      if (clientAutoPrint) void printFinalStrip();
+    });
+  }
+}
+
+/* ---------------------------
+   Final Screen Buttons (Back, Save, Print)
+   --------------------------- */
+document.getElementById('back-to-template').addEventListener('click', () => {
+  if (isClientMode) {
+    showScreen(startScreen);
+  } else {
+    showScreen(templateScreen);
+  }
+});
+
+document.getElementById('save').addEventListener('click', async () => {
+  selectedEffect = 'strip';
+  gifFileBlob = null;
+  setUploadStatus('Saving…', 'wait');
+  await scheduleGalleryUpload();
+  showThankYou();
+});
+
+function showThankYou() {
+  setTimeout(() => {
+    showScreen(thankyouScreen);
+    document.getElementById('curtain').src = '../frames/red_curtain.png';
+    setTimeout(() => {
+      showScreen(startScreen);
+    }, 5000);
+  }, 1000);
+}
+
+async function printFinalStrip() {
+  const data = document.getElementById('final-image').src;
+  if (!data) return;
+  const w = window.open('', '_blank');
+  if (!w) return;
+  w.document.write(`<html><body style="margin:0;display:flex;justify-content:center;align-items:center;"><img src="${data}" style="width:100%;height:auto;"></body></html>`);
+  w.document.close();
+  w.focus();
+  w.print();
+}
+
+document.getElementById('print').addEventListener('click', async () => {
+  await printFinalStrip();
+});
+</script>
 </body>
 </html>
