@@ -1,1 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SnapLab Event Dashboard</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0b0f0d; color: #f3f4f6; padding: 2rem; display: flex; justify-content: center; }
+    .container { width: 100%; max-width: 720px; background: #131a16; border: 1px solid #1f2e25; border-radius: 18px; padding: 2rem; }
+    h1 { color: #14ae5c; margin-top: 0; font-size: 1.6rem; }
+    label { display: block; font-weight: 600; margin-top: 1.1rem; margin-bottom: 0.4rem; color: #d1fae5; font-size: 0.9rem; }
+    input, select { width: 100%; padding: 0.75rem; border-radius: 10px; border: 1px solid #2a3d32; background: #0b0f0d; color: #fff; font-size: 0.95rem; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .color-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; }
+    input[type="color"] { height: 44px; padding: 4px; cursor: pointer; }
+    button { margin-top: 1.5rem; width: 100%; padding: 0.95rem; background: #14ae5c; color: #041208; font-weight: 800; font-size: 1rem; border: none; border-radius: 12px; cursor: pointer; }
+    button:hover { background: #18c96b; }
+    .output-box { margin-top: 1.5rem; background: #0b0f0d; border: 1px solid #14ae5c; border-radius: 12px; padding: 1.25rem; display: none; }
+    .link-text { word-break: break-all; background: #18221d; padding: 0.75rem; border-radius: 8px; font-size: 0.85rem; color: #a7f3d0; margin: 0.75rem 0; }
+    .btn-secondary { background: #2563eb; color: #fff; margin-top: 0.5rem; }
+    .preview-wrap { margin-top: 0.75rem; text-align: center; }
+    .preview-wrap img { max-height: 180px; border-radius: 8px; border: 2px solid #14ae5c; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🎛️ SnapLab Event Dashboard</h1>
+    <p style="color:#9ca3af; font-size:0.9rem;">Configure an event session, customize your frame template, and generate the launch link for your S25 roaming booth.</p>
 
+    <label>Your GitHub Pages Booth URL (where index.html is hosted)</label>
+    <input id="baseUrl" type="url" placeholder="https://yourusername.github.io/snaplab-roaming/" />
+
+    <div class="row">
+      <div>
+        <label>Event Name</label>
+        <input id="eventName" type="text" value="Birthday Party" placeholder="e.g. Sarah's 21st" />
+      </div>
+      <div>
+        <label>Strip Layout</label>
+        <select id="stripSize">
+          <option value="4x1">4x1 Vertical Strip</option>
+          <option value="2x2">2x2 Grid Postcard</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Number of Shots</label>
+        <select id="photoCount">
+          <option value="3">3 Shots</option>
+          <option value="4" selected>4 Shots</option>
+        </select>
+      </div>
+      <div>
+        <label>Frame Background / Overlay Color</label>
+        <input id="frameColor" type="color" value="#ffffff" />
+      </div>
+    </div>
+
+    <div class="color-row">
+      <div>
+        <label>Accent Color</label>
+        <input id="primaryColor" type="color" value="#14ae5c" />
+      </div>
+      <div>
+        <label>Text Color</label>
+        <input id="secondaryColor" type="color" value="#f9fe9e" />
+      </div>
+      <div>
+        <label>Footer Text on Strip</label>
+        <input id="footerText" type="text" value="SnapLab Photobooths" />
+      </div>
+    </div>
+
+    <label>Upload Custom Frame Overlay PNG (Optional — transparent PNG with cutouts)</label>
+    <input id="frameUpload" type="file" accept="image/png,image/jpeg" />
+    <div class="preview-wrap" id="framePreviewWrap" style="display:none;">
+      <img id="framePreview" alt="Custom Frame Preview" />
+    </div>
+
+    <button id="generateBtn">✨ Create Session & Generate Booth Link</button>
+
+    <div class="output-box" id="outputBox">
+      <strong style="color:#14ae5c;">✅ Session Ready! Open this link in Chrome on your S25:</strong>
+      <div class="link-text" id="generatedUrl"></div>
+      <button class="btn-secondary" id="copyBtn">📋 Copy Link</button>
+      <div class="preview-wrap" style="margin-top:1rem;">
+        <p style="font-size:0.85rem; color:#9ca3af; margin-bottom:0.5rem;">Or scan this QR code with your S25 camera to open directly:</p>
+        <img id="qrImg" alt="Session QR Code" style="background:#fff; padding:8px;" />
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const baseUrlInput = document.getElementById('baseUrl');
+    baseUrlInput.value = localStorage.getItem('snaplab_base_url') || 'https://';
+
+    let customFrameDataUrl = '';
+
+    document.getElementById('frameUpload').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement('canvas');
+          const maxH = 1200;
+          const scale = Math.min(1, maxH / img.height);
+          c.width = img.width * scale;
+          c.height = img.height * scale;
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          customFrameDataUrl = c.toDataURL('image/png');
+          document.getElementById('framePreview').src = customFrameDataUrl;
+          document.getElementById('framePreviewWrap').style.display = 'block';
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('generateBtn').addEventListener('click', () => {
+      const base = baseUrlInput.value.trim();
+      if (!base.startsWith('http')) {
+        alert('Please enter your GitHub Pages URL (starting with https://)');
+        return;
+      }
+      localStorage.setItem('snaplab_base_url', base);
+
+      const sessionConfig = {
+        eventName: document.getElementById('eventName').value.trim() || 'SnapLab Event',
+        selectedSize: document.getElementById('stripSize').value,
+        photoCount: parseInt(document.getElementById('photoCount').value, 10),
+        frameColor: document.getElementById('frameColor').value,
+        colorPrimary: document.getElementById('primaryColor').value,
+        colorSecondary: document.getElementById('secondaryColor').value,
+        footerText: document.getElementById('footerText').value.trim(),
+        customFrame: customFrameDataUrl
+      };
+
+      const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(sessionConfig))));
+      const cleanBase = base.split('#')[0];
+      const finalUrl = `${cleanBase}#session=${encoded}`;
+
+      document.getElementById('generatedUrl').textContent = finalUrl;
+      document.getElementById('qrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(finalUrl)}`;
+      document.getElementById('outputBox').style.display = 'block';
+    });
+
+    document.getElementById('copyBtn').addEventListener('click', () => {
+      const text = document.getElementById('generatedUrl').textContent;
+      navigator.clipboard.writeText(text);
+      document.getElementById('copyBtn').textContent = '✅ Copied!';
+      setTimeout(() => { document.getElementById('copyBtn').textContent = '📋 Copy Link'; }, 2000);
+    });
+  </script>
+</body>
+</html>
